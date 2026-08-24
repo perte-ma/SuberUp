@@ -5,18 +5,6 @@ function gramsOfAlcohol($volumeMl, $abvPercent, $alcoholDensity = 0.789)
     return $volumeMl * ($abvPercent / 100) * $alcoholDensity;
 }
 
-// Formula di Widmark: BAC (g/L) = (A / (peso_g * r)) - (beta * ore)
-// Da utilizzare per calcolo rapido ma in versione script JS per avere un calcolo più veloce lato client
-function bacWidmark($gramsAlcohol, $weightKg, $rFactor, $hoursElapsed, $eliminationRate = 0.15)
-{
-    $weightGrams = $weightKg * 1000;
-
-    $initialBac = $gramsAlcohol / ($weightGrams * $rFactor) * 1000;
-    $bac = $initialBac - ($eliminationRate * $hoursElapsed);
-
-    return max(0.0, $bac);
-}
-
 // Formula di Watson per l'acqua corporea totale (TBW), alternativa al fattore r fisso di Widmark
 function watsonTBW($weightKg, $heightCm, $age, $sex)
 {
@@ -31,24 +19,10 @@ function watsonTBW($weightKg, $heightCm, $age, $sex)
     return -1; // -1 IN CASO DI ERRORE
 }
 
-// Calcola il BAC usando il TBW di Watson al posto del fattore r fisso di Widmark
-function bacWatson($gramsAlcohol, $weightKg, $heightCm, $age, $sex, $hoursElapsed, $eliminationRate = 0.15)
-{
-    $tbwLiters = watsonTBW($weightKg, $heightCm, $age, $sex);
-
-    $initialBac = $gramsAlcohol / $tbwLiters;
-    $bac = $initialBac - ($eliminationRate * $hoursElapsed);
-
-    return max(0.0, $bac);
-}
-
-
-// Calcola l'orario stimato in cui il BAC di questa serata scendera' a 0, processando i drink
-// in $drinks uno alla volta in ordine cronologico (un "pool" che decade nel tempo e si arricchisce
-// a ogni drink) invece di sommarli tutti in blocco - cosi' gestisce correttamente anche un eventuale
-// ritorno a 0 seguito da un nuovo drink piu' tardi nella stessa serata.
-// Si "aggiorna da sola" ogni volta che viene richiamata dopo aver aggiunto un drink, perche' ricalcola sempre da zero, non salva nulla.
-function oraFineStimataSerata($drinks, $datainizio, $weightKg, $heightCm, $age, $sex, $eliminationRate = 0.15)
+// Calcola il BAC (metodo Watson) di una serata processando i drink in $drinks uno alla volta
+// in ordine cronologico, con un "pool" che decade nel tempo e si arricchisce a ogni drink
+// invece di sommarli tutti in blocco
+function bacWatsonSerata($drinks, $datainizio, $weightKg, $heightCm, $age, $sex, $eliminationRate = 0.15)
 {
     $tbwLiters = watsonTBW($weightKg, $heightCm, $age, $sex);
 
@@ -65,8 +39,17 @@ function oraFineStimataSerata($drinks, $datainizio, $weightKg, $heightCm, $age, 
         $ultimoOrario = $orarioDrink;
     }
 
-    $oreFinoAZero = $pool / $eliminationRate;
-    return $ultimoOrario + ($oreFinoAZero * 3600);
+    return ['pool' => $pool, 'ultimoOrario' => $ultimoOrario];
+}
+
+// Calcola l'orario stimato in cui il BAC di questa serata scendera' a 0.
+// Si "aggiorna da sola" ogni volta che viene richiamata dopo aver aggiunto un drink, perche' ricalcola sempre da zero, non salva nulla.
+function oraFineStimataSerata($drinks, $datainizio, $weightKg, $heightCm, $age, $sex, $eliminationRate = 0.15)
+{
+    $risultato = bacWatsonSerata($drinks, $datainizio, $weightKg, $heightCm, $age, $sex, $eliminationRate);
+
+    $oreFinoAZero = $risultato['pool'] / $eliminationRate;
+    return $risultato['ultimoOrario'] + ($oreFinoAZero * 3600);
 }
 
 // Genera i punti {time, bac} per il grafico, campionando ogni $intervalMin minuti.
@@ -109,22 +92,27 @@ function chartPointsSerata($drinks, $weightKg, $heightCm, $age, $sex, $intervalM
     return $points;
 }
 
-// Calcola il BAC attuale di una serata aperta; la chiude nel DB se l'orario stimato
-// di fine e' gia' passato (registrando quell'orario stimato, non il momento del controllo).
+// Calcola il BAC attuale di una serata aperta, facendo decadere il pool di bacWatsonSerata()
+// dall'orario dell'ultimo drink ad ora; la chiude nel DB se il BAC e' gia' arrivato a 0
+// (registrando l'orario stimato in cui e' successo, non il momento del controllo).
 // Ritorna il BAC attuale (0 se la serata e' appena stata chiusa).
 function currentSerataStatus($db, $serata, $user)
 {
     $age = (new DateTime($user['data_nascita']))->diff(new DateTime())->y;
     $drinks = $db->getDrinkDiSerata($serata['idserata']);
+    $eliminationRate = 0.15;
 
-    $oraFineStimata = oraFineStimataSerata($drinks, $serata['datainizio'], $user['peso'], $user['altezza'], $age, $user['sesso']);
+    $risultato = bacWatsonSerata($drinks, $serata['datainizio'], $user['peso'], $user['altezza'], $age, $user['sesso'], $eliminationRate);
 
-    if (time() >= $oraFineStimata) {
+    $oreTrascorse = (time() - $risultato['ultimoOrario']) / 3600;
+    $bacAttuale = max(0, $risultato['pool'] - $eliminationRate * $oreTrascorse);
+
+    if ($bacAttuale <= 0) {
+        $oraFineStimata = $risultato['ultimoOrario'] + (($risultato['pool'] / $eliminationRate) * 3600);
         $db->chiudiSerata($serata['idserata'], date('Y-m-d H:i:s', $oraFineStimata));
         return 0.0;
     }
 
-    $eliminationRate = 0.15;
-    return $eliminationRate * (($oraFineStimata - time()) / 3600);   
+    return $bacAttuale;
 }
 ?>

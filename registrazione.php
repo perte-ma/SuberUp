@@ -44,7 +44,7 @@ if($_SERVER["REQUEST_METHOD"] == "POST"){
 
     if (count($errori) == 0) {
         do {
-            $codice = strtoupper(substr(str_shuffle("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"), 0, 6));
+            $codice = substr(str_shuffle("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"), 0, 6);
         } while ($dbh->esisteCodiceAmico($codice));
 
         $passwordHash = password_hash($password, PASSWORD_DEFAULT);
