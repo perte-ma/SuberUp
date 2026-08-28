@@ -1,4 +1,4 @@
-<div class="text-end mb-3 d-flex justify-content-end gap-2">
+<div class="text-end mb-3 d-flex justify-content-center justify-content-md-end gap-2">
     <a href="amici.php" class="btn btn-sm btn-outline-secondary"><i class="bi bi-people-fill"></i> Amici</a>
     <a href="storicoSerate.php" class="btn btn-sm btn-outline-secondary"><i class="bi bi-clock-history"></i> Storico Serate</a>
 </div>

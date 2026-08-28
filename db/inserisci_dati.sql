@@ -36,6 +36,7 @@ INSERT INTO drink (nomedrink, categoria, gradazione, volume_standard, immagine, 
 -- ARTICOLI (contenuti informativi)
 INSERT INTO articolo (titoloarticolo, testoarticolo, dataarticolo, admin) VALUES
 ('Come funziona il calcolo del tasso alcolemico', 'SoberUp stima il tuo tasso alcolemico usando la formula di Widmark, uno standard scientifico riconosciuto. Ricorda: si tratta sempre di una stima, non di una misurazione certa come un etilometro.', '2026-01-10', 1),
+
 -- AMICIZIE
 -- stato: in_attesa / accettata
 INSERT INTO amicizia (utente1, utente2, stato) VALUES
